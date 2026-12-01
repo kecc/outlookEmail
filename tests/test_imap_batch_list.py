@@ -261,7 +261,7 @@ def test_body_is_available_when_detail_is_requested(caplog):
     assert result['success']
     assert 'Private message body' in result['email']['body']
     assert result['email']['attachments'][0]['name'] == 'report.pdf'
-    fetch.assert_called_once_with('FETCH', '120', '(RFC822)')
+    fetch.assert_called_once_with('FETCH', '120', '(BODY.PEEK[])')
     assert 'operation=detail' in caplog.text
     assert 'stage=parse ' in caplog.text
     assert 'Private message body' not in caplog.text

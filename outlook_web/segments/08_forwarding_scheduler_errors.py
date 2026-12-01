@@ -2058,6 +2058,9 @@ def api_external_get_emails_v2():
     if not email_addr:
         return jsonify({'success': False, 'error': '缺少 email 参数'}), 400
 
+    if folder.startswith('f1.'):
+        return external_folder_response(lambda account: external_scoped_list(
+            account, folder, skip, top, subject_contains, from_contains, keyword))
     valid_folders = sorted(VALID_MAIL_FOLDERS)
     if folder not in VALID_MAIL_FOLDERS:
         return jsonify({'success': False, 'error': f'folder 参数无效，仅支持 {", ".join(valid_folders)}'}), 400
@@ -2066,6 +2069,10 @@ def api_external_get_emails_v2():
     if not account:
         return jsonify({'success': False, 'error': '邮箱账号不存在'}), 404
     result = fetch_account_emails(account, folder, skip, top)
+    if folder != 'all' and any(row.get('folder_id') and not row.get('message_ref')
+                               for row in result.get('emails', [])):
+        return jsonify(success=False, error={'code': 'IMAP_STABLE_ID_UNAVAILABLE',
+                                             'message': '服务器未提供可验证的邮件身份'}), 502
     if result.get('success'):
         if subject_contains or from_contains or keyword:
             result['emails'] = [
@@ -2104,6 +2111,10 @@ def email_matches_filters(account: Dict[str, Any], item: Dict[str, Any],
     cached_body = str(item.get('body') or '')
     if cached_body and keyword in strip_html_content(cached_body).lower():
         return True
+
+    if str(item.get('folder', '')).startswith('f1.') and item.get('message_ref'):
+        result = scoped_folder_read(account, item['folder_id'], ref=item['message_ref'])
+        return keyword in strip_html_content(result['email'].get('body', '')).lower()
 
     proxy_url = get_account_proxy_url(account)
     fallback_proxy_urls = get_account_proxy_failover_urls(account)

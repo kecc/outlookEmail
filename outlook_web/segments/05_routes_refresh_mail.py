@@ -2599,7 +2599,10 @@ VALID_MAIL_FOLDERS = {'inbox', 'junkemail', 'deleteditems', 'all'}
 
 
 def normalize_folder_name(folder: str) -> str:
-    value = (folder or 'inbox').strip().lower()
+    value = (folder or 'inbox').strip()
+    if value.startswith('f1.'):
+        return value
+    value = value.lower()
     if value in {'both', 'combined'}:
         return 'all'
     if value in {'trash'}:
@@ -4402,7 +4405,7 @@ def fetch_account_folder_emails(account: Dict[str, Any], folder: str, skip: int,
         if result.get('success'):
             return {
                 'success': True,
-                'emails': format_email_items(result.get('emails', []), folder_name),
+                'emails': imap_folder_rows(account, result, folder_name, imap_endpoint(account)),
                 'method': result.get('method', 'IMAP (Generic)'),
                 'has_more': bool(result.get('has_more')),
                 'request_method': 'imap',
@@ -4431,7 +4434,7 @@ def fetch_account_folder_emails(account: Dict[str, Any], folder: str, skip: int,
             record_outlook_mail_channel(account, 'graph')
             return {
                 'success': True,
-                'emails': [format_graph_email_item(item, folder_name) for item in graph_result.get('emails', [])],
+                'emails': [graph_folder_row(account, item, folder_name) for item in graph_result.get('emails', [])],
                 'method': 'Graph API',
                 'has_more': len(graph_result.get('emails', [])) >= top,
                 'request_method': 'graph',
@@ -4470,11 +4473,13 @@ def fetch_account_folder_emails(account: Dict[str, Any], folder: str, skip: int,
                 record_outlook_mail_channel(account, 'imap')
                 return {
                     'success': True,
-                    'emails': format_email_items(imap_result.get('emails', []), folder_name),
+                    'emails': imap_folder_rows(account, imap_result, folder_name, imap_endpoint(account, server)),
                     'method': label,
                     'has_more': bool(imap_result.get('has_more')),
                     'request_method': 'imap',
                 }
+            if imap_result.get('identified_folder'):
+                return {'success': False, 'error': imap_result['error']}
             all_errors['imap_new' if server == IMAP_SERVER_NEW else 'imap_old'] = imap_result.get('error')
         return None
 

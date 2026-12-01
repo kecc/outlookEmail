@@ -1068,13 +1068,13 @@ def get_emails_graph(client_id: str, refresh_token: str, folder: str = 'inbox', 
             'deleteditems': 'deleteditems',  # 已删除邮件的标准名称
             'trash': 'deleteditems'  # 垃圾箱的别名
         }
-        folder_name = folder_map.get(folder.lower(), 'inbox')
+        folder_name = folder_map.get(folder.lower(), quote(folder, safe=''))
 
         url = f"https://graph.microsoft.com/v1.0/me/mailFolders/{folder_name}/messages"
         params = {
             "$top": top,
             "$skip": skip,
-            "$select": "id,subject,from,toRecipients,ccRecipients,internetMessageHeaders,receivedDateTime,isRead,hasAttachments,bodyPreview",
+            "$select": "id,parentFolderId,subject,from,toRecipients,ccRecipients,internetMessageHeaders,receivedDateTime,isRead,hasAttachments,bodyPreview",
             "$orderby": "receivedDateTime desc"
         }
         headers = {
@@ -1651,12 +1651,13 @@ def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str
             selected_folder, folder_diagnostics = resolve_imap_folder(connection, 'outlook', folder, readonly=True)
         if not selected_folder:
             return {
+                "identified_folder": folder_diagnostics.get("identified", False),
                 "success": False,
                 "error": build_error_payload(
                     "EMAIL_FETCH_FAILED",
                     f"无法访问文件夹，请检查账号配置",
                     "IMAPSelectError",
-                    500,
+                    502,
                     folder_diagnostics
                 )
             }
@@ -1710,7 +1711,8 @@ def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str
             return {"success": True, "emails": []}
 
         emails = fetch_imap_list_items(connection, paged_ids, search_mode, timing)
-        response = {"success": True, "emails": emails}
+        response = {"success": True, "emails": emails, "wire_id": folder_diagnostics.get("wire_id"),
+                    "has_more": start_idx > 0}
         if require_stable_ids:
             response['has_more'] = end_idx < total
         return response
@@ -1760,7 +1762,7 @@ def get_raw_email_imap(account: str, client_id: str, refresh_token: str, message
         if not selected_folder:
             return None
 
-        status, msg_data, _mode, _attempts = fetch_imap_message(connection, message_id, '(RFC822)')
+        status, msg_data, _mode, _attempts = fetch_imap_message(connection, message_id, '(BODY.PEEK[])')
         if status != 'OK' or not msg_data or not msg_data[0]:
             return None
         return msg_data[0][1]
@@ -1878,7 +1880,7 @@ def _get_email_detail_imap_result_once(account: str, client_id: str, refresh_tok
         status, msg_data, _fetch_mode, _fetch_attempts = fetch_imap_message(
             connection,
             message_id,
-            '(RFC822)',
+            '(BODY.PEEK[])',
             preferred_mode=preferred_mode,
             allow_id_mode_fallback=not strict_id_mode,
         )
@@ -2153,7 +2155,7 @@ def get_raw_email_imap_generic(email_addr: str, imap_password: str, imap_host: s
         status, msg_data, _fetch_mode, _fetch_attempts = fetch_imap_message(
             connection,
             str(message_id),
-            '(RFC822)',
+            '(BODY.PEEK[])',
             preferred_mode=preferred_id_mode
         )
         if status != 'OK' or not msg_data or not msg_data[0]:
@@ -2269,37 +2271,32 @@ def try_select_imap_folder(mail, folder_name: str, readonly: bool = True) -> tup
         return None, []
 
     attempts = []
-    readonly_modes = [readonly]
-    if readonly:
-        readonly_modes.append(False)
-
-    for use_readonly in readonly_modes:
-        for candidate in build_imap_select_variants(folder_name):
-            try:
-                status, response = mail.select(candidate, readonly=use_readonly)
-                attempts.append({
-                    'folder': candidate,
-                    'readonly': use_readonly,
-                    'status': str(status),
-                    'response': sanitize_error_details(str(response or ''))[:200],
-                })
-                if status == 'OK':
-                    return candidate, attempts
-            except imaplib.IMAP4.readonly:
-                attempts.append({
-                    'folder': candidate,
-                    'readonly': use_readonly,
-                    'status': 'READONLY',
-                    'response': 'mailbox selected as read-only',
-                })
+    for candidate in build_imap_select_variants(folder_name):
+        try:
+            status, response = mail.select(candidate, readonly=readonly)
+            attempts.append({
+                'folder': candidate,
+                'readonly': readonly,
+                'status': str(status),
+                'response': sanitize_error_details(str(response or ''))[:200],
+            })
+            if status == 'OK':
                 return candidate, attempts
-            except Exception as exc:
-                attempts.append({
-                    'folder': candidate,
-                    'readonly': use_readonly,
-                    'status': type(exc).__name__,
-                    'response': sanitize_error_details(str(exc))[:200],
-                })
+        except imaplib.IMAP4.readonly:
+            attempts.append({
+                'folder': candidate,
+                'readonly': readonly,
+                'status': 'READONLY',
+                'response': 'mailbox selected as read-only',
+            })
+            return None, attempts
+        except Exception as exc:
+            attempts.append({
+                'folder': candidate,
+                'readonly': readonly,
+                'status': type(exc).__name__,
+                'response': sanitize_error_details(str(exc))[:200],
+            })
     return None, attempts
 
 
@@ -2325,46 +2322,68 @@ def extract_imap_exists_count(select_response: Any) -> int:
     return 0
 
 
+def imap_role_matches(boxes, provider, folder):
+    designated = [box for box in boxes if box.system_use == folder]
+    if designated:
+        return [box for box in designated if box.readable]
+    names = [decode_imap_utf7(n).casefold() for n in get_imap_folder_candidates(provider, folder)]
+    aliases = IMAP_FOLDER_MATCH_ALIASES.get(folder, set())
+    ranked = []
+    for box in boxes:
+        if not box.readable or box.system_use:
+            continue
+        path, leaf = box.path.casefold(), box.display_name.casefold()
+        if path in names:
+            ranked.append(((0, names.index(path)), box))
+        elif leaf in aliases or leaf in names:
+            ranked.append(((1, 0), box))
+    if not ranked:
+        return []
+    best = min(rank for rank, _ in ranked)
+    return [box for rank, box in ranked if rank == best]
+
+
 def resolve_imap_folder(mail, provider: str, folder: str, readonly: bool = True) -> tuple[Optional[str], Dict[str, Any]]:
-    candidates = []
-    for folder_name in get_imap_folder_candidates(provider, folder):
-        if folder_name and folder_name not in candidates:
-            candidates.append(folder_name)
-
-    select_attempts = []
-    for folder_name in candidates:
-        selected, attempts = try_select_imap_folder(mail, folder_name, readonly=readonly)
-        select_attempts.extend(attempts)
-        if selected:
-            diagnostics = {'tried_folders': candidates}
-            if attempts and any(not item.get('readonly', True) for item in attempts):
-                diagnostics['fallback_mode'] = 'select'
-            if select_attempts:
-                diagnostics['select_attempts'] = select_attempts[-10:]
-            return selected, diagnostics
-
-    available_folders = list_imap_mailboxes(mail)
-    ranked_folders = rank_imap_listed_mailboxes(folder, candidates, available_folders)
-    for folder_name in ranked_folders:
-        selected, attempts = try_select_imap_folder(mail, folder_name, readonly=readonly)
-        select_attempts.extend(attempts)
-        if selected:
-            return selected, {
-                'tried_folders': candidates,
-                'available_folders': available_folders[:20],
-                'matched_folders': ranked_folders[:10],
-                'fallback_mode': 'select' if any(not item.get('readonly', True) for item in attempts) else '',
-                'select_attempts': select_attempts[-10:],
-            }
-
-    diagnostics = {'tried_folders': candidates}
-    if available_folders:
-        diagnostics['available_folders'] = available_folders[:20]
-    if ranked_folders:
-        diagnostics['matched_folders'] = ranked_folders[:10]
-    if select_attempts:
-        diagnostics['select_attempts'] = select_attempts[-10:]
-    return None, diagnostics
+    candidates = get_imap_folder_candidates(provider, folder)
+    try:
+        boxes = mf.imap_catalog(mail, decode_imap_utf7)
+    except mf.FolderError as exc:
+        if exc.code != 'IMAP_LIST_FAILED':
+            raise
+        boxes = []
+    except AttributeError:
+        boxes = []
+    selected = None
+    attempts = []
+    matched = []
+    diagnostics = {'tried_folders': candidates, 'available_folders': [b.path for b in boxes]}
+    if boxes:
+        matches = imap_role_matches(boxes, provider, folder)
+        matched = [box.path for box in matches]
+        if len(matches) == 1:
+            box = matches[0]
+            argument = mf.mailbox_argument(box.raw)
+            # Simple atoms need no quoting. Quoted arguments are already wire-ready.
+            if re.fullmatch(rb'[A-Za-z0-9_.-]+', box.raw):
+                argument = box.raw.decode('ascii')
+            status, response = mail.select(argument, readonly=readonly)
+            attempts.append({'folder': box.path, 'readonly': readonly, 'status': status,
+                             'response': sanitize_error_details(str(response))[:200]})
+            if status == 'OK':
+                selected = argument
+                diagnostics['wire_id'] = box.wire_id
+        if matches or any(b.system_use == folder for b in boxes):
+            diagnostics['identified'] = True
+    else:
+        for candidate in candidates:
+            selected, tried = try_select_imap_folder(mail, candidate, readonly=readonly)
+            attempts.extend(tried)
+            if selected:
+                diagnostics['wire_id'] = base64.urlsafe_b64encode(
+                    mf.unquote_wire(selected.encode())).decode('ascii')
+                break
+    diagnostics.update(matched_folders=matched, select_attempts=attempts)
+    return selected, diagnostics
 
 
 def normalize_imap_auth_error(provider: str, imap_host: str, raw_message: str) -> str:
@@ -2489,16 +2508,11 @@ def reopen_imap_session_for_sequence_fetch(email_addr: str, imap_password: str, 
         mail = create_imap_connection(imap_host, imap_port, proxy_url)
         mail.login(email_addr, imap_password)
         send_imap_id(mail, provider, imap_host)
-        selected, attempts = try_select_imap_folder(mail, folder_name, readonly=True)
-        if not selected:
+        status, data = mail.select(folder_name, readonly=True)
+        if status != 'OK':
+            mail.logout()
             return None, 0
-        exists = 0
-        for attempt in reversed(attempts):
-            if str(attempt.get('status') or '') == 'OK':
-                exists = extract_imap_exists_count(attempt.get('response'))
-                if exists > 0:
-                    break
-        return mail, exists
+        return mail, extract_imap_exists_count(data)
     except Exception:
         if mail is not None:
             try:
@@ -3573,9 +3587,13 @@ def parse_imap_list_fetch_data(data: Any, id_mode: str, uidvalidity: str = '') -
                 # UID FETCH 的无 UID 未请求响应不能作为邮件返回。
                 continue
             raise ImapMessageIdentityError('服务器未返回邮件 UID，无法安全读取列表', 'IMAP_STABLE_ID_UNAVAILABLE')
+        gmail_id = fields.get('X-GM-MSGID')
+        if not isinstance(gmail_id, str) or not re.fullmatch(r'[1-9]\d{0,19}', gmail_id) or int(gmail_id) >= 2**64:
+            gmail_id = None
         msg = email.message_from_bytes(record['header'])
         items.append({
             'id': encode_imap_message_id(str(identifier), uidvalidity), 'id_mode': 'uid',
+            '_gmail_msgid': gmail_id,
             '_imap_fetch_id': str(identifier) if id_mode == 'uid' else str(root[0]),
             'subject': decode_header_value(msg.get('Subject', '无主题')),
             'from': decode_header_value(msg.get('From', '未知发件人')),
@@ -3589,17 +3607,42 @@ def parse_imap_list_fetch_data(data: Any, id_mode: str, uidvalidity: str = '') -
     return items
 
 
+GMAIL_IMAP_HOSTS = {'imap.gmail.com', 'imap.googlemail.com'}
+
+
 def fetch_imap_list_items(mail, message_ids: List[bytes], id_mode: str,
-                          timing: Dict[str, Any]) -> List[Dict[str, Any]]:
+                          timing: Dict[str, Any], gmail: bool = False) -> List[Dict[str, Any]]:
     identifiers = [identifier.decode() if isinstance(identifier, bytes) else str(identifier)
                    for identifier in message_ids]
     query = '(UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER])'
 
-    def fetch(message_set):
+    caps = getattr(mail, 'capabilities', ())
+    use_gmail_id = gmail and any(cap.upper() in ('X-GM-EXT-1', b'X-GM-EXT-1') for cap in caps)
+    if gmail and not use_gmail_id and hasattr(mail, 'capability'):
+        status, data = mail.capability()
+        use_gmail_id = status == 'OK' and b'X-GM-EXT-1' in b' '.join(data).upper().split()
+    if use_gmail_id:
+        query = query[:-1] + ' X-GM-MSGID)'
+
+    def issue(message_set):
         timing['fetch_commands'] += 1
         if id_mode == 'uid':
             return mail.uid('FETCH', message_set.encode(), query)
         return mail.fetch(message_set, query)
+
+    def fetch(message_set):
+        nonlocal use_gmail_id, query
+        try:
+            response = issue(message_set)
+        except imaplib.IMAP4.error as exc:
+            if not use_gmail_id or isinstance(exc, imaplib.IMAP4.abort) or 'command error: BAD' not in str(exc):
+                raise
+            response = 'BAD', []
+        if use_gmail_id and response[0] in ('NO', 'BAD'):
+            query = query.replace(' X-GM-MSGID)', ')')
+            use_gmail_id = False
+            return issue(message_set)
+        return response
 
     with imap_timed_stage(timing, 'fetch'):
         try:
@@ -3628,6 +3671,9 @@ def fetch_imap_list_items(mail, message_ids: List[bytes], id_mode: str,
         items = []
         for item in parse_imap_list_fetch_data(data, id_mode, get_imap_uidvalidity(mail)):
             if item.pop('_imap_fetch_id') in requested:
+                gmail_id = item.pop('_gmail_msgid', None)
+                if gmail:
+                    item['gmail_msgid'] = gmail_id if use_gmail_id else None
                 items.append(item)
         timing['message_count'] = len(items)
         items.sort(key=lambda item: parse_email_datetime(item.get('date')) or datetime.min, reverse=True)
@@ -3821,10 +3867,11 @@ def get_emails_imap_generic(email_addr: str, imap_password: str, imap_host: str,
         if start_idx >= end_idx:
             return {'success': True, 'emails': [], 'method': 'IMAP (Generic)', 'has_more': False}
 
-        emails_data = fetch_imap_list_items(mail, paged_uids, search_mode or 'uid', timing)
+        emails_data = fetch_imap_list_items(mail, paged_uids, search_mode or 'uid', timing, gmail=is_gmail)
         return {
             'success': True,
             'emails': emails_data,
+            'wire_id': folder_diagnostics.get('wire_id'),
             'method': 'IMAP (Generic)',
             'has_more': end_idx < total if require_stable_ids else start_idx > 0
         }
@@ -3911,7 +3958,7 @@ def get_email_detail_imap_generic_result(email_addr: str, imap_password: str, im
             status, msg_data, _fetch_mode, _fetch_attempts = fetch_imap_message(
                 mail,
                 str(message_id),
-                '(RFC822)',
+                '(BODY.PEEK[])',
                 preferred_mode=preferred_id_mode,
                 allow_id_mode_fallback=not strict_id_mode,
             )
@@ -4023,7 +4070,7 @@ def download_email_attachment_imap_result(account: str, client_id: str, refresh_
         status, msg_data, _fetch_mode, fetch_attempts = fetch_imap_message(
             connection,
             message_id,
-            '(RFC822)',
+            '(BODY.PEEK[])',
             preferred_mode=preferred_mode,
         )
         if status != 'OK' or not msg_data:
@@ -4142,7 +4189,7 @@ def download_email_attachment_imap_generic_result(email_addr: str, imap_password
             }
 
         status, msg_data, _fetch_mode, fetch_attempts = fetch_imap_message(
-            mail, str(message_id), '(RFC822)', preferred_mode=preferred_id_mode
+            mail, str(message_id), '(BODY.PEEK[])', preferred_mode=preferred_id_mode
         )
         if status != 'OK' or not msg_data:
             return {

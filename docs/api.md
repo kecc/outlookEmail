@@ -37,6 +37,8 @@
 | 方法 | 路径 | 鉴权 | 返回类型 | 说明 |
 | --- | --- | --- | --- | --- |
 | GET | `/api/external/accounts` | API Key | JSON | 获取普通邮箱账号列表 |
+| GET | `/api/external/folders` | API Key | JSON | 发现普通邮箱目录 |
+| GET | `/api/external/emails/detail` | API Key | JSON | 按目录引用读取邮件正文 |
 | GET | `/api/external/emails` | API Key | JSON | 获取指定邮箱邮件列表 |
 | POST | `/api/external/outlook/upload` | API Key | JSON | 上传 Outlook 邮箱账号密码到上传表（默认未授权，支持单条/批量） |
 | POST | `/api/external/accounts` | API Key（读写） | JSON | 批量导入正式邮箱账号（可指定分组、标签） |
@@ -475,6 +477,55 @@ curl -H "X-API-Key: your-api-key" \
 - 已隐藏密码、Refresh Token、IMAP 密码等敏感字段
 - 如需拉取某个邮箱的邮件列表，再调用 `/api/external/emails`
 
+### 按目录读取普通邮箱
+
+对 Outlook Graph、Outlook OAuth IMAP 和通用 IMAP 账号，使用同一个只读 API Key 完成三步读取。账号参数支持现有邮箱别名和 plus-address。目录、邮件引用绑定实际命中的账号。iCloud 隔离地址继续使用原有的受限入口。
+
+| GET 路径 | 查询参数 | 用途 |
+| --- | --- | --- |
+| `/api/external/folders` | `email` | 枚举目录及层级 |
+| `/api/external/emails` | `email`、`folder=发现返回的 folder_id`、`skip`、`top` | 只读取选中目录的一页 |
+| `/api/external/emails/detail` | `email`、`folder=列表项的 folder_id`、`message_ref=同一项的 message_ref` | 返回该目录中该邮件的正文 |
+
+以下为 Bash 和 jq 示例。将 BASE、EMAIL、KEY 设为网关地址、查询邮箱和 API Key，FOLDER_PATH 设为发现结果中要读取的目录路径。选中目录为空时，脚本在提取第一封邮件处退出。
+
+~~~bash
+set -euo pipefail
+read_api() {
+  local endpoint=$1
+  shift
+  curl -fsSG "$BASE/api/external/$endpoint" -H "X-API-Key: $KEY" --data-urlencode "email=$EMAIL" "$@"
+}
+folders=$(read_api folders)
+jq '.folders[] | {path, folder_id, readable, system_use}' <<<"$folders"
+folder=$(jq -er --arg p "$FOLDER_PATH" '[.folders[] | select(.path == $p and .readable)] | if length == 1 then .[0].folder_id else error("请从发现结果选择唯一目录") end' <<<"$folders")
+page=$(read_api emails --data-urlencode "folder=$folder" --data-urlencode 'top=10' --data-urlencode 'skip=0')
+ref=$(jq -er '.emails[0].message_ref' <<<"$page")
+actual=$(jq -er '.emails[0].folder_id' <<<"$page")
+read_api emails/detail --data-urlencode "folder=$actual" --data-urlencode "message_ref=$ref"
+~~~
+
+三步成功响应节选如下，示例中的引用以省略号缩短。客户端应原样回传完整字符串。
+
+~~~json
+{"success":true,"resolved_email":"reader@gmail.com","folders":[{"folder_id":"f1.…","parent_id":null,"path":"Clientes","display_name":"Clientes","readable":true,"system_use":null,"attributes":[],"delimiter":"/"}]}
+~~~
+
+~~~json
+{"success":true,"has_more":false,"emails":[{"id":"imap:42:7","folder_id":"f1.…","message_ref":"m1.…","subject":"Factura","is_read":false,"gmail_msgid":"18446744073709551615"}]}
+~~~
+
+~~~json
+{"success":true,"folder_id":"f1.…","email":{"id":"imap:42:7","subject":"Factura","body":"Adjunto la factura.","body_type":"text"}}
+~~~
+
+- **目录。** `display_name` 是本级展示名，`path` 是展示路径，`parent_id` 为已枚举的父目录引用，顶层或父项缺失时为 null。IMAP 另有实际分隔符和 LIST 属性。只遍历 `readable=true` 的项，服务器在打开时仍可能拒绝访问。Graph 使用实际 ID 和 well-known 目录，IMAP 优先按特殊用途识别，再尝试既有名称候选。例如西语废纸篓可以显示为 Papelera、用途为 deleteditems。Gmail 自己的 All Mail 通过它的 folder_id 读取。
+- **分页。** 各目录独立维护 skip/top。普通列表只读取该目录的邮件头或摘要。关键词过滤可能逐封读取当前页的正文，返回条数可以小于 top；按 has_more 判断是否继续，下一次 skip 增加所请求的正数 top。当前目录发生新增、删除、移动或标签变化时，跨请求可能重复或漏项。接口不提供静态快照或全账号总数。单目录失败时在该目录重试。
+- **Gmail 标签。** 同一封邮件在各个标签目录中分别出现。如果需要合并，按实际账号和十进制字符串 gmail_msgid 关联，保留各命中的 folder_id 和 message_ref。该字段来自 Gmail X-GM-MSGID，可能超过 JavaScript 安全整数范围。Gmail 缺少扩展或可靠值时返回 null，此时应保留各条目录记录。其他 IMAP 通道使用目录内身份。
+- **稳定性。** folder_id 区分账号、通道及协议目录身份，保留大小写。改名、移动、重建、账号配置或网关签名密钥变化后，应允许重新发现目录。IMAP 的 message_ref 绑定目录、UIDVALIDITY 和 UID，邮件消失或代际改变时重新列信。列表及正文读取使用只读选择和 BODY.PEEK；仅支持读写选择的服务器会返回错误。
+- **兼容。** 旧 inbox、junkemail、deleteditems 参数继续可用。旧 folder=all 仍按原规则读取收件箱和垃圾邮件。需要遍历全部可读目录的调用方应从 folders 入口开始。
+- **错误。** 对发现、按标识列表和详情，请同时检查 HTTP 状态和 success。无效引用或交叉使用目录返回 400，目录不可选或访问被拒返回 403，已消失的资源返回 404，UIDVALIDITY 改变等引用过期返回 409。上游拒绝只读读取、身份不足或协议响应异常返回 502，超时返回 504。Graph 也可能返回上游限流等状态。目录树枚举失败时应重新发现；读取失败不可当作成功的空目录。原有列表调用还需检查 JSON 的 success 和部分成功标志。
+
 ### GET `/api/external/emails`
 
 获取指定邮箱的邮件列表，支持主邮箱、别名邮箱、收件箱/垃圾箱聚合查询。
@@ -484,7 +535,7 @@ curl -H "X-API-Key: your-api-key" \
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `email` | string | 是 | 主邮箱或别名邮箱；若包含 `+`，会先按完整地址匹配，未命中时再按本地部分从右到左逐级去掉 `+suffix` 回退匹配；若域名是 `gmail.com` 或 `googlemail.com`，原后缀候选都未命中后会回退到另一个后缀 |
-| `folder` | string | 否 | `inbox`、`junkemail`、`deleteditems`、`all`。`all` 会同时抓取收件箱和垃圾邮件并按时间倒序合并 |
+| `folder` | string | 否 | 发现返回的 `folder_id`，或 `inbox`、`junkemail`、`deleteditems`、`all`。`all` 会同时抓取收件箱和垃圾邮件并按时间倒序合并 |
 | `skip` | int | 否 | 分页偏移，默认 `0`；非数字使用默认值，负数按 `0` 处理。当 `folder=all` 时，对每个文件夹分别跳过 `skip` 封 |
 | `top` | int | 否 | 返回数量，默认 `1`，最大 `50`；非数字使用默认值，负数按 `0` 处理。当 `folder=all` 时，表示每个文件夹各取 `top` 封 |
 | `subject_contains` | string | 否 | 仅保留主题中包含该关键字的邮件 |

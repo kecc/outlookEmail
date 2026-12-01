@@ -106,7 +106,7 @@ class ImapFolderResolutionTests(unittest.TestCase):
 
     def test_resolve_126_inbox_from_listed_folder(self):
         mail = FakeMail(
-            selectable={'INBOX.收件箱'},
+            selectable={'"INBOX.收件箱"'.encode()},
             list_entries=[
                 b'(\\HasNoChildren) "." "INBOX.Archive"',
                 '(\\HasNoChildren) "." "INBOX.收件箱"'.encode('utf-8'),
@@ -115,7 +115,7 @@ class ImapFolderResolutionTests(unittest.TestCase):
 
         selected, diagnostics = web_outlook_app.resolve_imap_folder(mail, '126', 'inbox', readonly=True)
 
-        self.assertEqual(selected, 'INBOX.收件箱')
+        self.assertEqual(selected, '"INBOX.收件箱"'.encode())
         self.assertIn('INBOX.收件箱', diagnostics.get('matched_folders', []))
         self.assertNotIn('INBOX.Archive', diagnostics.get('matched_folders', []))
 
@@ -299,7 +299,7 @@ class ImapFolderResolutionTests(unittest.TestCase):
         self.assertEqual(parsed.month, 4)
         self.assertEqual(parsed.day, 14)
 
-    def test_fallback_from_examine_to_select_for_126_inbox(self):
+    def test_readonly_126_inbox_requires_examine(self):
         mail = FakeMail(
             selectable_by_mode={
                 ('INBOX', True): ('NO', [b'EXAMINE not supported']),
@@ -311,10 +311,10 @@ class ImapFolderResolutionTests(unittest.TestCase):
 
         selected, diagnostics = web_outlook_app.resolve_imap_folder(mail, '126', 'inbox', readonly=True)
 
-        self.assertEqual(selected, 'INBOX')
-        self.assertEqual(diagnostics.get('fallback_mode'), 'select')
+        self.assertIsNone(selected)
+        self.assertTrue(diagnostics['select_attempts'])
         self.assertIn(('INBOX', True), mail.select_calls)
-        self.assertIn(('INBOX', False), mail.select_calls)
+        self.assertNotIn(('INBOX', False), mail.select_calls)
 
     def test_unsafe_login_is_classified_as_provider_block(self):
         unsafe = "Unsafe Login. Please contact kefu@188.com for help"
@@ -531,7 +531,7 @@ class ImapFolderResolutionTests(unittest.TestCase):
             )
 
         self.assertIsNone(result)
-        self.assertEqual(mail.uid_fetch_calls, [('FETCH', ('9', '(RFC822)'))])
+        self.assertEqual(mail.uid_fetch_calls, [('FETCH', ('9', '(BODY.PEEK[])'))])
         self.assertEqual(mail.sequence_fetch_calls, [])
         self.assertTrue(mail.logged_out)
 

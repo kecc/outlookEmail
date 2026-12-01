@@ -8,6 +8,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
+import outlook_web.mail_folders as mf
 from outlook_web import windows_update
 from outlook_web.runtime import is_frozen, notify_startup_error, record_startup_error
 from werkzeug.serving import make_server
@@ -35,6 +36,7 @@ SEGMENT_FILES = (
     "12_routes_icloud.py",
     "13_routes_forwarding.py",
     "14_routes_refresh_strategy.py",
+    "15_routes_mail_folders.py",
 )
 
 SEGMENTS_DIR = Path(__file__).resolve().parent / "outlook_web" / "segments"
