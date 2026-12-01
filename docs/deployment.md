@@ -263,3 +263,20 @@ your-domain.com {
 # 重载（自动 HTTPS）
 sudo systemctl reload caddy
 ```
+
+## 从固定源码构建邮件文件夹增强版
+
+本期开发起点为 `ade19b9bbfb5171e226b0fa3ad91f873379dc446`，已验证的功能源码提交为 `d477ce1fd423f44ca4c810385752cbc457144798`。在包含该提交的 outlookEmail 仓库内构建，可直接使用以下命令。Git 归档仅包含该提交的文件，本地配置、数据卷及未提交文件均不会进入上下文。
+
+~~~bash
+set -o pipefail
+REV=d477ce1fd423f44ca4c810385752cbc457144798
+git archive --format=tar "$REV" | docker build \
+  --label "org.opencontainers.image.revision=$REV" \
+  -t "outlookemail:folders-$REV" -
+docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "outlookemail:folders-$REV"
+~~~
+
+Dockerfile 使用 python:3.11-slim 和构建时下载的依赖。保留构建产生的实际镜像 ID，发布到自有仓库后保存 digest，便于以后恢复到相同二进制版本。使用自有固定版本时，留意已有自动更新配置是否会拉取其他标签。
+
+回退前保留旧镜像的 digest 和现有持久化配置。本功能无需数据库迁移。恢复旧版服务时，下游同步停止调用新增的发现和详情端点，使用旧标准目录参数；已有 folder=all 仍只合并 inbox 和 junkemail。切换回增强版后重新发现目录、获取新的邮件引用，保留现有网关密钥。

@@ -1,0 +1,663 @@
+{
+  "plan_id": "mail-folder-enhancement",
+  "plan_name": "普通邮箱文件夹能力增强",
+  "plan_version": "1.0",
+  "source_doc_path": "docs/mail-folder-enhancement-plan.md",
+  "workspace_root": "/Users/kcc/project/personal/outlookEmail",
+  "branch": "codex/mail-folder-discovery",
+  "baseline_commit": "ade19b9bbfb5171e226b0fa3ad91f873379dc446",
+  "owner": "主代理",
+  "scope": "Outlook Graph、OAuth IMAP、Gmail 和 163 的目录发现、单目录列表与详情以及共享 IMAP 兼容回归。",
+  "overall_status": "done",
+  "overall_summary": "11 项实施与验收工作完成。1386 通过，6 个基线失败仍存在。Docker Hub 拉取令牌超时，未验证成品镜像。",
+  "success_criteria": [
+    "只读 API Key 可完成发现、按目录分页与读取正文。",
+    "方案中的 14 项验证有可复核记录，明确隔离环境覆盖范围及已知限制。",
+    "发布使用示例和固定源码构建及回退说明。"
+  ],
+  "assumptions": [
+    "旧 folder=all 继续只合并收件箱和垃圾邮件；下游独立遍历可读目录。",
+    "验证使用隔离环境和合成邮件，不部署或操作真实邮箱状态。"
+  ],
+  "open_questions": [],
+  "execution_order": [
+    "T01",
+    "T02",
+    "T03",
+    "T04",
+    "T05",
+    "T06",
+    "T07",
+    "T08",
+    "T09",
+    "T10",
+    "T11"
+  ],
+  "parallel_groups": [],
+  "critical_path": [
+    "T01",
+    "T02",
+    "T04",
+    "T05",
+    "T06",
+    "T08",
+    "T09",
+    "T10",
+    "T11"
+  ],
+  "task_counts": {
+    "todo": 0,
+    "blocked": 0,
+    "in_progress": 0,
+    "to_verify": 0,
+    "failed": 0,
+    "done": 11
+  },
+  "created_at": "2026-12-01T23:03:06+08:00",
+  "updated_at": "2026-12-01T23:38:41+08:00",
+  "last_status_change_at": "2026-12-01T23:38:41+08:00",
+  "tasks": [
+    {
+      "id": "T01",
+      "name": "建立隔离测试基线",
+      "desc": "复核分支、源码版本、有效 Flask 路由和既有调用方，配置临时数据库和测试凭据。",
+      "status": "done",
+      "depends_on": [],
+      "execution_mode": "serial",
+      "output": "基线测试结果和兼容样本",
+      "task_summary": "Python 3.11.14 隔离基线，1366 通过，6 失败（含 111 个通过的子测试）。",
+      "matrix_ids": [],
+      "acceptance_criteria": [
+        "记录 Python 3.11 环境、基线 SHA、现有通过和失败项。"
+      ],
+      "verification_steps": [
+        "安装 requirements-dev.txt，在固定源码上运行列出的已有用例。",
+        "核对外部列表的实际视图、默认分页和三个标准别名，留存原始结果。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "integration"
+        ],
+        "paths": [
+          "tests/test_imap_folder_resolution.py",
+          "tests/test_imap_message_identity.py",
+          "tests/test_imap_batch_list.py",
+          "tests/test_imap_share_sort_fallback.py",
+          "tests/test_email_detail_errors.py",
+          "tests/test_mail_fetch_timeout_settings.py"
+        ],
+        "cases": [
+          "记录 Python 3.11 环境、基线 SHA、现有通过和失败项。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_imap_folder_resolution.py tests/test_imap_message_identity.py tests/test_imap_batch_list.py tests/test_imap_share_sort_fallback.py tests/test_email_detail_errors.py tests/test_mail_fetch_timeout_settings.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q"
+      ],
+      "artifacts": [],
+      "blockers": [],
+      "started_at": "2026-12-01T23:15:26+08:00",
+      "completed_at": "2026-12-01T23:18:50+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T02",
+      "name": "定义可回传的目录与邮件引用",
+      "desc": "区分展示路径和协议字段，编码版本、账号、通道、目录及邮件身份。",
+      "status": "done",
+      "depends_on": [
+        "T01"
+      ],
+      "execution_mode": "serial",
+      "output": "共享引用编解码和边界校验",
+      "task_summary": "账号、版本、类型绑定及非法引用测试通过。",
+      "matrix_ids": [],
+      "acceptance_criteria": [
+        "带大小写及协议特殊字符的标识可无损往返。",
+        "未知版本、格式损坏或绑定不符有明确错误。"
+      ],
+      "verification_steps": [
+        "在合成账号间交换引用，测试错误版本和截断输入。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "unit"
+        ],
+        "paths": [
+          "tests/test_mail_folder_references.py"
+        ],
+        "cases": [
+          "带大小写及协议特殊字符的标识可无损往返。",
+          "未知版本、格式损坏或绑定不符有明确错误。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_mail_folder_references.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q tests/test_mail_folder_references.py"
+      ],
+      "artifacts": [
+        "outlook_web/mail_folders.py",
+        "tests/test_mail_folder_references.py"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:18:50+08:00",
+      "completed_at": "2026-12-01T23:19:16+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T03",
+      "name": "实现 Graph 目录发现与定位",
+      "desc": "遍历根和子目录的全部页，用 well-known ID 识别用途并固定通道。",
+      "status": "done",
+      "depends_on": [
+        "T02"
+      ],
+      "execution_mode": "serial",
+      "output": "Graph 分页发现与按目录读取",
+      "task_summary": "Graph 根与子目录分页、well-known 匹配、错误分页和 HTTP 正文验证通过。",
+      "matrix_ids": [
+        "G1",
+        "G2"
+      ],
+      "acceptance_criteria": [
+        "逐页消费正确 nextLink，完整树和 parent_id 对齐，只枚举一次，第二页失败时发现不完整",
+        "按 well-known ID 命中系统目录；旧引用不能读出错误目录正文，有具体错误码",
+        "中途失败返回出错的根或父节点。"
+      ],
+      "verification_steps": [
+        "使用可记录请求的 Graph 替身，检查分页 URL、隐藏项、层级及移动后的详情响应。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "unit"
+        ],
+        "paths": [
+          "tests/test_graph_mail_folders.py",
+          "tests/test_external_mail_folders.py"
+        ],
+        "cases": [
+          "Graph 根目录两页，两个父目录，其中一个子目录两页并有孙目录、隐藏项及重复 ID",
+          "非英语系统目录，普通目录与其同名；列表后邮件移动、删除",
+          "中途失败返回出错的根或父节点。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_graph_mail_folders.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q",
+        "python -m pytest -q tests/test_external_mail_folders.py tests/test_graph_mail_folders.py tests/test_mail_folder_references.py"
+      ],
+      "artifacts": [
+        "outlook_web/mail_folders.py",
+        "tests/test_graph_mail_folders.py",
+        "tests/test_external_mail_folders.py"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:19:16+08:00",
+      "completed_at": "2026-12-01T23:33:48+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T04",
+      "name": "实现 IMAP 目录发现与系统别名解析",
+      "desc": "将 LIST 原始名称、属性、层级分隔符与展示名分别保存，OAuth 与密码会话共用解析。",
+      "status": "done",
+      "depends_on": [
+        "T02"
+      ],
+      "execution_mode": "serial",
+      "output": "IMAP 目录树、用途映射和准确的选目录参数",
+      "task_summary": "LIST 原始字节、层级、系统用途和旧名称回退已用协议替身验证。",
+      "matrix_ids": [
+        "I1",
+        "I2",
+        "I3"
+      ],
+      "acceptance_criteria": [
+        "显示路径及层级正确；从发现回传后发给服务器的 mailbox 字节与原值一致",
+        "父项展示但不执行读取，子项能读；只有成功打开的空目录可返回空成功",
+        "列表、详情选择一致，确认失败后没有尝试普通同名目录；无属性用例仍能按既有可靠候选读取",
+        "保留 163/126 握手，系统目录无法打开时错误指向该目录。"
+      ],
+      "verification_steps": [
+        "分别注入 modified UTF-7 和协商 UTF-8 的响应，检查打开目录的原始字节及命令记录。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "unit"
+        ],
+        "paths": [
+          "tests/test_imap_folder_resolution.py",
+          "tests/test_external_mail_folders.py"
+        ],
+        "cases": [
+          "IMAP atom、quoted、literal，路径有空格、引号、反斜线、&、中文、混合大小写；分隔符 /、.、NIL",
+          "Noselect 父目录下有可读子目录；空目录；目录在发现后删除或 ACL 拒绝",
+          "西语 [Gmail]/Papelera 带 Trash 属性，另有普通 Trash 和其他用途同名项；移除特殊属性改用已知名称；让已识别目录拒绝 EXAMINE",
+          "保留 163/126 握手，系统目录无法打开时错误指向该目录。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_imap_folder_resolution.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q",
+        "python -m pytest -q tests/test_external_mail_folders.py tests/test_graph_mail_folders.py tests/test_mail_folder_references.py"
+      ],
+      "artifacts": [
+        "outlook_web/mail_folders.py",
+        "outlook_web/segments/03_mail_helpers.py",
+        "tests/test_external_mail_folders.py"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:33:48+08:00",
+      "completed_at": "2026-12-01T23:33:48+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T05",
+      "name": "实现 IMAP 目录内稳定读取",
+      "desc": "列表签发绑定目录的引用，详情在相应目录用 UID 查询并核验 UIDVALIDITY。",
+      "status": "done",
+      "depends_on": [
+        "T04"
+      ],
+      "execution_mode": "serial",
+      "output": "可验证的列表及正文身份",
+      "task_summary": "两个目录具有相同 UID 和代际时各自读取对应正文，代际变化与删除明确报错。",
+      "matrix_ids": [
+        "I4"
+      ],
+      "acceptance_criteria": [
+        "每个返回引用读回原正文；交叉组合、陈旧引用、错误 FETCH UID 均拒绝，操作记录中无序号正文回退",
+        "目录或 UID 消失、缺少 UIDVALIDITY 时返回可识别错误。"
+      ],
+      "verification_steps": [
+        "在 OAuth 和通用会话中制造跨目录同 UID、代际变化及响应 UID 不符。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "integration"
+        ],
+        "paths": [
+          "tests/test_imap_message_identity.py",
+          "tests/test_external_mail_folders.py"
+        ],
+        "cases": [
+          "两个目录均为 UIDVALIDITY=31、UID=8，正文分别为 A、B；随后改变一个目录 UIDVALIDITY、删除目标、重排序号",
+          "目录或 UID 消失、缺少 UIDVALIDITY 时返回可识别错误。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_imap_message_identity.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q",
+        "python -m pytest -q tests/test_external_mail_folders.py tests/test_graph_mail_folders.py tests/test_mail_folder_references.py"
+      ],
+      "artifacts": [
+        "outlook_web/segments/15_routes_mail_folders.py",
+        "tests/test_external_mail_folders.py"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:33:48+08:00",
+      "completed_at": "2026-12-01T23:33:48+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T06",
+      "name": "保护 IMAP 未读标志",
+      "desc": "收紧只读选择，使用 BODY.PEEK 读取头部和正文，检查共享 helper 及显式写操作。",
+      "status": "done",
+      "depends_on": [
+        "T05"
+      ],
+      "execution_mode": "serial",
+      "output": "只读选择和正文读取",
+      "task_summary": "只读选择、PEEK 读取及 FLAGS 前后对比通过，更新原先要求写选择的断言。",
+      "matrix_ids": [
+        "R1"
+      ],
+      "acceptance_criteria": [
+        "读前读后未读标志相同，无隐式 STORE、EXPUNGE、写 SELECT 或正文 RFC822；失败路径同样没有写操作"
+      ],
+      "verification_steps": [
+        "对比两种会话读前读后 FLAGS，检查 EXAMINE 失败后的全部命令。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "integration"
+        ],
+        "paths": [
+          "tests/test_imap_batch_list.py",
+          "tests/test_imap_message_identity.py",
+          "tests/test_not_junk_actions.py",
+          "tests/test_external_mail_folders.py"
+        ],
+        "cases": [
+          "合成服务器实现 EXAMINE、SELECT、FETCH、FLAGS 的状态变化，分别从 Outlook OAuth 和密码 IMAP 读取未读邮件；再令 EXAMINE 失败"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_imap_batch_list.py tests/test_imap_message_identity.py tests/test_not_junk_actions.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q",
+        "python -m pytest -q tests/test_external_mail_folders.py tests/test_graph_mail_folders.py tests/test_mail_folder_references.py"
+      ],
+      "artifacts": [
+        "outlook_web/segments/03_mail_helpers.py",
+        "tests/test_imap_folder_resolution.py",
+        "tests/test_external_mail_folders.py"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:33:48+08:00",
+      "completed_at": "2026-12-01T23:33:48+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T07",
+      "name": "透传 Gmail 跨标签身份",
+      "desc": "按 X-GM-EXT-1 能力取 X-GM-MSGID，使用十进制字符串；各目录分别返回记录。",
+      "status": "done",
+      "depends_on": [
+        "T05"
+      ],
+      "execution_mode": "serial",
+      "output": "Gmail 列表的 gmail_msgid 字段",
+      "task_summary": "多标签相同 64 位 ID、缺值、扩展被拒及非 Gmail 查询已验证。",
+      "matrix_ids": [
+        "A2"
+      ],
+      "acceptance_criteria": [
+        "两目录都返回该邮件，字符串 ID 精确、引用分别可读；缺值返回 null",
+        "相同主题、线程或 MIME Message-ID 的不同邮件可区分。",
+        "缺少扩展或字段时保持目录内身份，网络失败有错误。"
+      ],
+      "verification_steps": [
+        "复现基线合成 FETCH，核对超过 JavaScript 安全整数的 ID、缺字段和非 Gmail 查询。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "unit"
+        ],
+        "paths": [
+          "tests/test_imap_batch_list.py",
+          "tests/test_external_mail_folders.py"
+        ],
+        "cases": [
+          "同一 Gmail 邮件在两个标签使用不同 UID，相同 X-GM-MSGID 超过 JavaScript 安全整数范围；另设缺值邮件",
+          "相同主题、线程或 MIME Message-ID 的不同邮件可区分。",
+          "缺少扩展或字段时保持目录内身份，网络失败有错误。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_imap_batch_list.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q",
+        "python -m pytest -q tests/test_external_mail_folders.py tests/test_graph_mail_folders.py tests/test_mail_folder_references.py"
+      ],
+      "artifacts": [
+        "outlook_web/segments/03_mail_helpers.py",
+        "tests/test_external_mail_folders.py"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:33:48+08:00",
+      "completed_at": "2026-12-01T23:33:48+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T08",
+      "name": "接通外部发现、列表与正文",
+      "desc": "接入实际生效的 Flask 视图，复用只读 API Key、账号别名解析及统一错误处理。",
+      "status": "done",
+      "depends_on": [
+        "T03",
+        "T06",
+        "T07"
+      ],
+      "execution_mode": "serial",
+      "output": "三个外部 GET 入口和端到端读取用例",
+      "task_summary": "四种目标通道通过 Flask 测试客户端完成只读 API Key 三步调用，错误状态单独断言。",
+      "matrix_ids": [
+        "E1",
+        "P1"
+      ],
+      "acceptance_criteria": [
+        "三步成功且指向相同 resolved_email；错误可区分；返回内容中无密码或 token",
+        "发现不读取邮件，单目录列表只读取所选目录，常规列表不下载正文",
+        "校验 400/403/404/409/502/504 对应场景与实际目录信息。"
+      ],
+      "verification_steps": [
+        "使用临时 SQLite 和只读 Key，从发现响应取 folder_id，再从列表取 message_ref 读取正文。",
+        "在四种目标通道记录上游请求，确认发现只枚举目录。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "integration"
+        ],
+        "paths": [
+          "tests/test_external_mail_folders.py"
+        ],
+        "cases": [
+          "仅有只读 Key、无 Web cookie，使用 alias/plus 地址经发现、单目录列表、详情；再传缺失 Key、错误账号和失效引用",
+          "在含大量自定义目录的替身上记录发现请求及随后一次单目录列表请求",
+          "校验 400/403/404/409/502/504 对应场景与实际目录信息。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_external_mail_folders.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q",
+        "python -m pytest -q tests/test_external_mail_folders.py tests/test_graph_mail_folders.py tests/test_mail_folder_references.py"
+      ],
+      "artifacts": [
+        "outlook_web/segments/15_routes_mail_folders.py",
+        "tests/test_external_mail_folders.py"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:33:48+08:00",
+      "completed_at": "2026-12-01T23:33:48+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T09",
+      "name": "验证分页与旧调用方兼容",
+      "desc": "核对单目录偏移、错误隔离、旧 all 语义、供应商兼容和受限调用方。",
+      "status": "done",
+      "depends_on": [
+        "T08"
+      ],
+      "execution_mode": "serial",
+      "output": "兼容性用例与按场景的验证记录",
+      "task_summary": "兼容回归与固定基线对比，无新增失败；各供应商的协议替身、独立分页、旧 all 断言通过。",
+      "matrix_ids": [
+        "A1",
+        "A3",
+        "C1",
+        "C2"
+      ],
+      "acceptance_criteria": [
+        "B 的变动不影响 A；A 的变动允许出现文档所述的偏移漂移",
+        "单目录错误可独立重试；旧 all 保持部分成功、按目录 skip/top，排除自定义目录",
+        "原有单目录调用、代理和错误诊断继续可用；对非 Gmail 服务不发送 Gmail 专有 FETCH",
+        "保持原授权范围和目录身份；本地缓存不会覆盖另一个目录或代际的正文；写操作回归通过",
+        "旧 all 只合并 inbox 和 junkemail，保留部分成功与逐目录 skip/top。"
+      ],
+      "verification_steps": [
+        "按矩阵构造一个目录发生变动、另一个目录超时的样本。",
+        "核对共享链接、留存、转发及 iCloud 地址隔离，抽查旧客户端响应。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "integration"
+        ],
+        "paths": [
+          "tests/test_external_mail_folders.py",
+          "tests/test_normal_mail_retention.py",
+          "tests/test_email_share_links.py",
+          "tests/test_source_forwarding.py",
+          "tests/test_outlook_authorization_channel.py",
+          "tests/test_not_junk_actions.py"
+        ],
+        "cases": [
+          "在读取目录 A 的两页之间，向目录 B 插入新邮件，再单独向 A 插入新邮件",
+          "一个目录超时，另一个目录正常；旧 all 中仅一个目录成功",
+          "三个旧别名、Outlook 两种通道顺序、Gmail、163/126 握手、QQ/Yahoo/阿里/自定义无专有扩展",
+          "Web 列表与缓存详情、旧留存记录、关键词正文回查、分享授权和最近 N 封、显式目录转发、iCloud 隔离地址",
+          "旧 all 只合并 inbox 和 junkemail，保留部分成功与逐目录 skip/top。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_external_mail_folders.py tests/test_normal_mail_retention.py tests/test_email_share_links.py tests/test_source_forwarding.py tests/test_outlook_authorization_channel.py tests/test_not_junk_actions.py"
+      ],
+      "commands_executed": [
+        "python -m pytest -q"
+      ],
+      "artifacts": [
+        "tests/test_external_mail_folders.py",
+        "tests/test_imap_folder_resolution.py"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:33:48+08:00",
+      "completed_at": "2026-12-01T23:33:48+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T10",
+      "name": "执行定向与全量回归",
+      "desc": "在同一隔离环境汇总协议、路由和兼容样本，比较基线结果。",
+      "status": "done",
+      "depends_on": [
+        "T09"
+      ],
+      "execution_mode": "serial",
+      "output": "可复核的测试结果和限制清单",
+      "task_summary": "Python 3.11.14 全量回归 1386 通过、6 失败，111 个子测试通过。与基线失败测试 ID 逐项相同，新增 20 项通过。",
+      "matrix_ids": [],
+      "acceptance_criteria": [
+        "记录测试命令、通过/失败/跳过数和基线差异，处理新增回归。"
+      ],
+      "verification_steps": [
+        "按任务逐项检查矩阵证据，再执行完整 pytest 套件。"
+      ],
+      "unittest": {
+        "required": true,
+        "status": "covered",
+        "kinds": [
+          "integration"
+        ],
+        "paths": [
+          "tests/test_external_mail_folders.py",
+          "tests/test_imap_message_identity.py"
+        ],
+        "cases": [
+          "记录测试命令、通过/失败/跳过数和基线差异，处理新增回归。"
+        ],
+        "notes": "在隔离环境执行。"
+      },
+      "commands_planned": [
+        "python -m pytest -q tests/test_external_mail_folders.py tests/test_imap_message_identity.py",
+        "python -m pytest -q"
+      ],
+      "commands_executed": [
+        "python -m pytest -q"
+      ],
+      "artifacts": [],
+      "blockers": [],
+      "started_at": "2026-12-01T23:33:48+08:00",
+      "completed_at": "2026-12-01T23:37:53+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    },
+    {
+      "id": "T11",
+      "name": "交付使用文档和构建回退说明",
+      "desc": "更新 docs/api.md 和构建说明，核对示例，记录固定源码基线、实施版本与真实验证范围。",
+      "status": "done",
+      "depends_on": [
+        "T10"
+      ],
+      "execution_mode": "serial",
+      "output": "下游三步示例、构建与回退说明以及验证报告",
+      "task_summary": "API 示例、固定提交归档构建及回退文档已交付。两次本地构建均在 Docker Hub 拉取基础镜像令牌时超时，未生成镜像。",
+      "matrix_ids": [],
+      "acceptance_criteria": [
+        "记录实际提交 SHA、自有镜像构建命令及构建状态；实际构建后记录镜像 ID。",
+        "说明引用失效恢复、目录分页边界、可空 Gmail 身份、只读失败和旧 all 行为。"
+      ],
+      "verification_steps": [
+        "用合成 HTTP 响应逐步核对文档请求与字段。",
+        "检查固定提交的 Git 归档构建命令及旧版本回退步骤，列明未验证事项。"
+      ],
+      "unittest": {
+        "required": false,
+        "status": "not_applicable",
+        "kinds": [],
+        "paths": [],
+        "cases": [],
+        "notes": "通过文档示例、命令和交付记录验收。"
+      },
+      "commands_planned": [],
+      "commands_executed": [
+        "bash /private/tmp/outlook-folder-work/api-example.sh",
+        "docker image inspect python:3.11-slim --format \"{{.Id}}\"",
+        "git archive --format=tar d477ce1fd423f44ca4c810385752cbc457144798 | docker build --label org.opencontainers.image.revision=d477ce1fd423f44ca4c810385752cbc457144798 -t outlookemail:folders-d477ce1fd423f44ca4c810385752cbc457144798 -"
+      ],
+      "artifacts": [
+        "docs/api.md",
+        "docs/deployment.md",
+        "docs/mail-folder-enhancement-plan.md"
+      ],
+      "blockers": [],
+      "started_at": "2026-12-01T23:37:53+08:00",
+      "completed_at": "2026-12-01T23:38:41+08:00",
+      "failed_at": null,
+      "error_summary": ""
+    }
+  ],
+  "implementation_commit": "d477ce1fd423f44ca4c810385752cbc457144798"
+}
