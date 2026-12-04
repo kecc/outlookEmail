@@ -9,7 +9,7 @@
   "owner": "主代理",
   "scope": "Outlook Graph、OAuth IMAP、Gmail 和 163 的目录发现、单目录列表与详情以及共享 IMAP 兼容回归。",
   "overall_status": "done",
-  "overall_summary": "11 项实施与验收工作完成。1386 通过，6 个基线失败仍存在。Docker Hub 拉取令牌超时，未验证成品镜像。",
+  "overall_summary": "11 项实施与验收工作完成，已修复 5 项审查发现。1395 通过，6 个失败与基线一致。已用 Python 3.9.6 验证 Flask 启动，成品镜像尚未验证。",
   "success_criteria": [
     "只读 API Key 可完成发现、按目录分页与读取正文。",
     "方案中的 14 项验证有可复核记录，明确隔离环境覆盖范围及已知限制。",
@@ -54,7 +54,7 @@
     "done": 11
   },
   "created_at": "2026-12-01T23:03:06+08:00",
-  "updated_at": "2026-12-01T23:38:41+08:00",
+  "updated_at": "2026-12-04T23:36:33+08:00",
   "last_status_change_at": "2026-12-01T23:38:41+08:00",
   "tasks": [
     {
@@ -659,5 +659,5 @@
       "error_summary": ""
     }
   ],
-  "implementation_commit": "d477ce1fd423f44ca4c810385752cbc457144798"
+  "implementation_commit": "aeae8aa90231746a1bf101a16ea201f21516694d"
 }

@@ -1,6 +1,6 @@
 # 普通邮箱文件夹能力增强实施与验证计划
 
-2026-12-01。实现分支 `codex/mail-folder-discovery`，起点 `ade19b9bbfb5171e226b0fa3ad91f873379dc446`。功能源码固定于 `d477ce1fd423f44ca4c810385752cbc457144798`。本文保留实施设计和验收矩阵，文末记录实际验证结果。
+2026-12-01。实现分支 `codex/mail-folder-discovery`，起点 `ade19b9bbfb5171e226b0fa3ad91f873379dc446`。功能源码固定于 `aeae8aa90231746a1bf101a16ea201f21516694d`。本文保留实施设计和验收矩阵，文末记录实际验证结果。
 
 ## 下游应得到什么
 
@@ -186,3 +186,10 @@ docker image inspect --format '{{.Id}}' "outlookemail:folders-$REV"
 | test_imap_server_helper_contract.py | test_get_emails_imap_with_server_has_one_real_definition、test_get_emails_imap_with_server_import_signature_matches_routes | 基线 helper 已含 account_record，原签名断言未包含此参数 |
 
 协议依据：Google 说明 X-GM-EXT-1 的能力探测、标签目录及 X-GM-MSGID 的跨目录身份；Microsoft 说明 well-known 文件夹名与显示语言无关，以及根目录与子目录分别枚举。[Google Gmail IMAP 扩展](https://developers.google.com/workspace/gmail/imap/imap-extensions) · [Microsoft Graph mailFolder](https://learn.microsoft.com/en-us/graph/api/resources/mailfolder?view=graph-rest-1.0)
+
+## 审查修复与复验（2026-12-04）
+
+- 用 Python 3.9.6 在修复前版本复现目录模块导入异常，修复后从 web_outlook_app 加载完整 Flask 应用，未携带 API Key 的目录发现和详情请求均返回预期的 401。
+- 限量及不限量公开分享均已验证会移除外部 API 签名引用。旧标准别名在缺少 UIDVALIDITY 时仍返回摘要，按 folder_id 的请求继续校验代际。Outlook 正文关键词查询使用列表返回的服务器和邮件引用。
+- Graph 首次读取根目录收到 401 或 403 时可以转入 OAuth IMAP。分页、子目录和用途识别阶段的错误及根目录限流分别验证会返回给调用方。
+- Python 3.11.14 全量回归共 1395 通过、6 失败，另有 113 个子测试通过。六个失败用例与上表基线相同。验证使用隔离数据库和协议替身。

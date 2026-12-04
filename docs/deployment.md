@@ -266,11 +266,11 @@ sudo systemctl reload caddy
 
 ## 从固定源码构建邮件文件夹增强版
 
-本期开发起点为 `ade19b9bbfb5171e226b0fa3ad91f873379dc446`，已验证的功能源码提交为 `d477ce1fd423f44ca4c810385752cbc457144798`。在包含该提交的 outlookEmail 仓库内构建，可直接使用以下命令。Git 归档仅包含该提交的文件，本地配置、数据卷及未提交文件均不会进入上下文。
+本期开发起点为 `ade19b9bbfb5171e226b0fa3ad91f873379dc446`，已验证的功能源码提交为 `aeae8aa90231746a1bf101a16ea201f21516694d`。在包含该提交的 outlookEmail 仓库内构建，可直接使用以下命令。Git 归档仅包含该提交的文件，本地配置、数据卷及未提交文件均不会进入上下文。
 
 ~~~bash
 set -o pipefail
-REV=d477ce1fd423f44ca4c810385752cbc457144798
+REV=aeae8aa90231746a1bf101a16ea201f21516694d
 git archive --format=tar "$REV" | docker build \
   --label "org.opencontainers.image.revision=$REV" \
   -t "outlookemail:folders-$REV" -
