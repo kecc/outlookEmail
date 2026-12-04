@@ -280,3 +280,77 @@ def test_discovery_failure_and_permission_loss(gateway, monkeypatch):
     assert get('folders')[0] == 502
     mail.reject = b'INBOX'
     assert get('emails', folder=fid)[0] == 403
+
+
+def test_legacy_alias_without_uidvalidity_still_lists_metadata(gateway):
+    get, _, mail = gateway
+    mail.generation = 0
+    for alias in ('inbox', 'deleteditems'):
+        status, result = get('emails', folder=alias)
+        assert status == 200 and result['success']
+        row, = result['emails']
+        assert row['subject'] == 'shared' and row['id'].isdigit()
+        assert 'message_ref' not in row
+        status, error = get('emails', folder=row['folder_id'])
+        assert status == 502 and error['error']['code'] == 'IMAP_STABLE_ID_UNAVAILABLE'
+
+
+def test_alias_keyword_uses_listed_outlook_imap_endpoint(gateway, monkeypatch):
+    get, account, mail = gateway
+    account.update(account_type='outlook', provider='outlook')
+    monkeypatch.setattr(api, 'get_outlook_mail_channel_order', lambda _: ('imap', 'graph'))
+
+    def list_mail(*args, **kwargs):
+        if args[6] == api.IMAP_SERVER_NEW:
+            return {'success': False}
+        assert args[6] == api.IMAP_SERVER_OLD
+        return dict(success=True, wire_id='SU5CT1g=', emails=[{'id': 'imap:42:7', 'id_mode': 'uid'}])
+
+    monkeypatch.setattr(api, 'get_emails_imap_with_server', list_mail)
+    connect = Mock(return_value=mail)
+    monkeypatch.setattr(api, 'create_imap_connection', connect)
+    monkeypatch.setattr(api, 'get_email_detail_imap', Mock(side_effect=AssertionError('unbound lookup')))
+    status, page = get('emails', folder='inbox', keyword='INBOX7')
+    assert status == 200 and [row['id'] for row in page['emails']] == ['imap:42:7']
+    connect.assert_called_once_with(api.IMAP_SERVER_OLD, api.IMAP_PORT, '')
+
+    mail.generation += 1
+    status, stale = get('emails', folder='inbox', keyword='INBOX7')
+    assert status == 200 and stale['emails'] == []
+
+
+@pytest.mark.parametrize('status', [401, 403])
+def test_initial_graph_mailbox_denial_tries_oauth_imap(gateway, monkeypatch, status):
+    get, account, mail = gateway
+    account.update(account_type='outlook', provider='outlook')
+    monkeypatch.setattr(api, 'get_outlook_mail_channel_order', lambda _: ('graph', 'imap'))
+    monkeypatch.setattr(api, 'get_access_token_graph_result', lambda *a, **kw: dict(success=True, access_token='t'))
+    denied = Mock(return_value=SimpleNamespace(status_code=status))
+    monkeypatch.setattr(api, 'get_with_proxy_fallback', denied)
+    http, result = get('folders')
+    assert http == 200 and result['folders']
+    assert denied.call_count == 1 and denied.call_args.args == (mf.GRAPH_ROOT,)
+    assert 'oauth' in mail.commands and 'LIST' in mail.commands
+
+
+@pytest.mark.parametrize('failure', ['next_page', 'child', 'role', 'throttled'])
+def test_graph_discovery_errors_stay_with_the_selected_channel(gateway, monkeypatch, failure):
+    get, account, mail = gateway
+    account.update(account_type='outlook', provider='outlook')
+    monkeypatch.setattr(api, 'get_outlook_mail_channel_order', lambda _: ('graph', 'imap'))
+    monkeypatch.setattr(api, 'get_access_token_graph_result', lambda *a, **kw: dict(success=True, access_token='t'))
+
+    def graph(url, **kwargs):
+        if failure == 'throttled':
+            return SimpleNamespace(status_code=429)
+        if url == mf.GRAPH_ROOT:
+            page = {'value': [dict(id='x', displayName='x', childFolderCount=int(failure == 'child'))]}
+            if failure == 'next_page':
+                page['@odata.nextLink'] = mf.GRAPH_ROOT + '?next=2'
+            return SimpleNamespace(status_code=200, json=lambda: page)
+        return SimpleNamespace(status_code=403)
+
+    monkeypatch.setattr(api, 'get_with_proxy_fallback', graph)
+    http, result = get('folders')
+    assert http == (429 if failure == 'throttled' else 403)
+    assert not result['success'] and 'oauth' not in mail.commands

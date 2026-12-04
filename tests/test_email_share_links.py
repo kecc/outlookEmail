@@ -1111,6 +1111,23 @@ class EmailShareLinkTests(unittest.TestCase):
         self.assertEqual(detail_response.get_json()['email']['subject'], 'Detail')
         self.assertEqual(detail_mock.call_args.args[0]['email'], 'shared@example.com')
 
+    def test_public_share_omits_external_api_references(self):
+        account_id = self._insert_account()
+        row = {'id': 'imap:42:7', 'id_mode': 'uid', 'folder': 'inbox',
+               'date': '2026-01-02T12:00:00Z', 'folder_id': 'f1.private', 'message_ref': 'm1.private'}
+        for options in ({}, {'max_email_count': 1}):
+            with self.subTest(options=options):
+                share = self._create_share(account_id, **options)
+                token = self._token_from_share_url(share['share_url'])
+                result = self._share_folder_result([row], method='IMAP (Old)', request_method='imap')
+                with patch.object(web_outlook_app, 'fetch_account_emails', return_value=result):
+                    response = self.app.test_client().get(f'/api/share/email/{token}/emails?folder=inbox')
+                self.assertEqual(response.status_code, 200)
+                item, = response.get_json()['emails']
+                self.assertEqual(item['id'], row['id'])
+                self.assertNotIn('folder_id', item)
+                self.assertNotIn('message_ref', item)
+
     def test_anonymous_share_rejects_unlisted_folders(self):
         account_id = self._insert_account()
         share = self._create_share(account_id)

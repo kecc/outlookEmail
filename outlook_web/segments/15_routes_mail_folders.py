@@ -106,11 +106,12 @@ def discover_mail_folders(account):
     for channel in get_outlook_mail_channel_order(account):
         if channel == 'graph':
             try:
-                get = graph_folder_client(account)
+                folders = mf.graph_catalog(graph_folder_client(account))
             except mf.FolderError as exc:
+                if exc.code not in ('GRAPH_AUTH_FAILED', 'GRAPH_MAILBOX_ACCESS_DENIED'):
+                    raise
                 last_error = exc
                 continue
-            folders = mf.graph_catalog(get)
             ids = {key: folder_ref(account, 'graph', key) for key in folders}
             return [dict(item, folder_id=ids[key], parent_id=ids.get(item['parent_id']))
                     for key, item in folders.items()]

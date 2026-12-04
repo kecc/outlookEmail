@@ -631,10 +631,7 @@ def fetch_limited_email_share_emails(
     ]
     return {
         'success': True,
-        'emails': [
-            {key: value for key, value in email.items() if not key.startswith('_share_')}
-            for email in folder_emails[skip:skip + top]
-        ],
+        'emails': folder_emails[skip:skip + top],
         'method': visible_result.get('method', ''),
         'has_more': len(folder_emails) > skip + top,
     }
@@ -933,10 +930,17 @@ def api_email_share_get_emails(token):
     top = parse_non_negative_int(request.args.get('top', 20), 20, 50)
     max_email_count = get_email_share_max_email_count(share)
     if max_email_count is not None:
-        return jsonify(fetch_limited_email_share_emails(
-            account, folder, skip, top, max_email_count
-        ))
-    return jsonify(fetch_account_emails(account, folder, skip, top))
+        result = fetch_limited_email_share_emails(account, folder, skip, top, max_email_count)
+    else:
+        result = fetch_account_emails(account, folder, skip, top)
+    if 'emails' in result:
+        # Signed external API references carry account and connection metadata.
+        result['emails'] = [
+            {key: value for key, value in row.items()
+             if key not in ('folder_id', 'message_ref') and not key.startswith('_share_')}
+            for row in result['emails']
+        ]
+    return jsonify(result)
 
 
 @app.route('/api/share/email/<token>/email/<path:message_id>', methods=['GET'])

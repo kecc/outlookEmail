@@ -1,4 +1,6 @@
 """Protocol mailbox names and account-scoped references for the external read API."""
+from __future__ import annotations
+
 import base64
 import re
 from dataclasses import dataclass
@@ -116,6 +118,8 @@ def graph_pages(get, url, params):
         try:
             page = get(url, params)
         except FolderError as exc:
+            if url == GRAPH_ROOT and params is not None and exc.status in (401, 403):
+                raise FolderError('GRAPH_MAILBOX_ACCESS_DENIED', exc.status, 'Graph 未授权读取邮箱目录') from exc
             raise FolderError(exc.code, exc.status, f'{exc}（{parsed.path}）') from exc
         yield page
         url, params = page.get('@odata.nextLink'), None
@@ -123,15 +127,6 @@ def graph_pages(get, url, params):
 
 def graph_catalog(get):
     """get(url, params) fetches one authenticated Graph resource."""
-    systems = {}
-    for role in ('inbox', 'junkemail', 'deleteditems', 'sentitems', 'drafts', 'archive',
-                 'outbox', 'clutter', 'conversationhistory', 'searchfolders', 'syncissues',
-                 'conflicts', 'localfailures', 'serverfailures', 'scheduled'):
-        try:
-            systems[get(f'{GRAPH_ROOT}/{role}', {'$select': 'id'})['id']] = role
-        except FolderError as exc:
-            if exc.status != 404:
-                raise
     folders = {}
     pending = [(GRAPH_ROOT, None, '')]
     while pending:
@@ -145,7 +140,17 @@ def graph_catalog(get):
                 name = item['displayName']
                 path = prefix + name
                 folders[key] = dict(display_name=name, path=path, parent_id=parent,
-                                    readable=True, system_use=systems.get(key))
+                                    readable=True, system_use=None)
                 if item['childFolderCount']:
                     pending.append((GRAPH_ROOT + '/' + quote(key, safe='') + '/childFolders', key, path + '/'))
+    for role in ('inbox', 'junkemail', 'deleteditems', 'sentitems', 'drafts', 'archive',
+                 'outbox', 'clutter', 'conversationhistory', 'searchfolders', 'syncissues',
+                 'conflicts', 'localfailures', 'serverfailures', 'scheduled'):
+        try:
+            key = get(f'{GRAPH_ROOT}/{role}', {'$select': 'id'})['id']
+            if key in folders:
+                folders[key]['system_use'] = role
+        except FolderError as exc:
+            if exc.status != 404:
+                raise
     return folders

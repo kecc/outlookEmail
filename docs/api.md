@@ -523,7 +523,7 @@ read_api emails/detail --data-urlencode "folder=$actual" --data-urlencode "messa
 - **分页。** 各目录独立维护 skip/top。普通列表只读取该目录的邮件头或摘要。关键词过滤可能逐封读取当前页的正文，返回条数可以小于 top；按 has_more 判断是否继续，下一次 skip 增加所请求的正数 top。当前目录发生新增、删除、移动或标签变化时，跨请求可能重复或漏项。接口不提供静态快照或全账号总数。单目录失败时在该目录重试。
 - **Gmail 标签。** 同一封邮件在各个标签目录中分别出现。如果需要合并，按实际账号和十进制字符串 gmail_msgid 关联，保留各命中的 folder_id 和 message_ref。该字段来自 Gmail X-GM-MSGID，可能超过 JavaScript 安全整数范围。Gmail 缺少扩展或可靠值时返回 null，此时应保留各条目录记录。其他 IMAP 通道使用目录内身份。
 - **稳定性。** folder_id 区分账号、通道及协议目录身份，保留大小写。改名、移动、重建、账号配置或网关签名密钥变化后，应允许重新发现目录。IMAP 的 message_ref 绑定目录、UIDVALIDITY 和 UID，邮件消失或代际改变时重新列信。列表及正文读取使用只读选择和 BODY.PEEK；仅支持读写选择的服务器会返回错误。
-- **兼容。** 旧 inbox、junkemail、deleteditems 参数继续可用。旧 folder=all 仍按原规则读取收件箱和垃圾邮件。需要遍历全部可读目录的调用方应从 folders 入口开始。
+- **兼容。** 旧 inbox、junkemail、deleteditems 参数继续可用。IMAP 服务器缺少 UIDVALIDITY 时，旧别名仍返回邮件摘要和 UID，并省略 message_ref；按具体 folder_id 读取含邮件的页面会返回 IMAP_STABLE_ID_UNAVAILABLE。旧 folder=all 仍按原规则读取收件箱和垃圾邮件。需要遍历全部可读目录的调用方应从 folders 入口开始。
 - **错误。** 对发现、按标识列表和详情，请同时检查 HTTP 状态和 success。无效引用或交叉使用目录返回 400，目录不可选或访问被拒返回 403，已消失的资源返回 404，UIDVALIDITY 改变等引用过期返回 409。上游拒绝只读读取、身份不足或协议响应异常返回 502，超时返回 504。Graph 也可能返回上游限流等状态。目录树枚举失败时应重新发现；读取失败不可当作成功的空目录。原有列表调用还需检查 JSON 的 success 和部分成功标志。
 
 ### GET `/api/external/emails`

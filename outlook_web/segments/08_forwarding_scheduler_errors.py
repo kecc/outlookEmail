@@ -2069,10 +2069,6 @@ def api_external_get_emails_v2():
     if not account:
         return jsonify({'success': False, 'error': '邮箱账号不存在'}), 404
     result = fetch_account_emails(account, folder, skip, top)
-    if folder != 'all' and any(row.get('folder_id') and not row.get('message_ref')
-                               for row in result.get('emails', [])):
-        return jsonify(success=False, error={'code': 'IMAP_STABLE_ID_UNAVAILABLE',
-                                             'message': '服务器未提供可验证的邮件身份'}), 502
     if result.get('success'):
         if subject_contains or from_contains or keyword:
             result['emails'] = [
@@ -2112,8 +2108,14 @@ def email_matches_filters(account: Dict[str, Any], item: Dict[str, Any],
     if cached_body and keyword in strip_html_content(cached_body).lower():
         return True
 
-    if str(item.get('folder', '')).startswith('f1.') and item.get('message_ref'):
-        result = scoped_folder_read(account, item['folder_id'], ref=item['message_ref'])
+    if not account.get('icloud_address') and item.get('folder_id') and item.get('message_ref'):
+        try:
+            result = scoped_folder_read(account, item['folder_id'], ref=item['message_ref'])
+        except (mf.FolderError, ImapMessageIdentityError, imaplib.IMAP4.error, OSError, requests.RequestException):
+            if item.get('folder') == item['folder_id']:
+                raise
+            # Legacy searches skip messages whose body is unavailable.
+            return False
         return keyword in strip_html_content(result['email'].get('body', '')).lower()
 
     proxy_url = get_account_proxy_url(account)
